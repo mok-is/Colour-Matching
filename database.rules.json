@@ -1,0 +1,26 @@
+{
+  "rules": {
+    "scores": {
+      ".read": true,
+      ".indexOn": ["best", "bestHard", "bestExpert", "bestTime"],
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChild('name')",
+        "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
+        "at": { ".validate": "newData.isNumber()" },
+        "streak": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+        "lastDaily": { ".validate": "newData.isString() && newData.val().length === 8" },
+        "$score": { ".validate": "($score.matches(/^best(Hard|Expert|Time)?$/) || $score.matches(/^d[0-9]{8}$/)) && newData.isNumber() && newData.val() >= 0 && newData.val() <= 550" }
+      }
+    },
+    "duels": {
+      "$room": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider !== 'anonymous'",
+          ".validate": "!newData.exists() || (newData.child('nm').isString() && newData.child('nm').val().length <= 20)"
+        }
+      }
+    }
+  }
+}

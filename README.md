@@ -36,7 +36,18 @@ cd android && ./gradlew assembleDebug
 
 After changing the icon or splash images in `assets/`, run `npm run assets`.
 
-## Not in the app yet
+## Online Ranking and Duel (Firebase)
 
-Online Ranking and live Duel need a server. They show "coming soon" in the app
-until a Firebase project is set up.
+Ranking and live Duel run on Firebase's free Spark plan. Until
+`web/firebase-config.js` holds a config, they show "coming soon".
+
+- Players get a guest account automatically, so their Ranking scores save.
+- Duel asks players to sign in with Google (or Apple, once set up). The guest
+  account is linked to it, so scores are kept.
+- `database.rules.json` holds the Realtime Database rules.
+- `src/online.js` is the Firebase code; `npm run build` bundles it into `web/online.js`.
+- In the Android app, Duel points players to the website, because Google
+  sign-in pop-ups don't work inside an app.
+
+To test locally, run the Firebase emulators (`firebase emulators:start --only auth,database`)
+and point `FIREBASE_CONFIG.emulator` at them.
