@@ -1,0 +1,18 @@
+{
+  "name": "colour-matching",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Colour Matching paint-mixing game",
+  "scripts": {
+    "sync": "cap sync android",
+    "assets": "capacitor-assets generate --android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.2.0"
+  }
+}

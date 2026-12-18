@@ -1,0 +1,9 @@
+{
+  "appId": "com.mokis.colourmatching",
+  "appName": "Colour Matching",
+  "webDir": "web",
+  "android": {
+    "backgroundColor": "#fffdf8",
+    "adjustMarginsForEdgeToEdge": "auto"
+  }
+}
