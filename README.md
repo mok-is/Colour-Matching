@@ -9,6 +9,13 @@ stir until it is mixed, and match the target colour.
 - `android/` – the Android app, made with [Capacitor](https://capacitorjs.com)
 - `assets/` – source images for the app icon and splash screen
 
+## Playing in a browser
+
+The game is also a website: https://mok-is.github.io/Colour-Matching/
+
+Every push that changes `web/` copies it to the `gh-pages` branch, which GitHub Pages serves.
+On a phone, use **Add to Home Screen** to install it like an app; it then works offline too.
+
 ## Getting the app on an Android phone
 
 Every push to GitHub builds the app automatically (see the **Actions** tab).
