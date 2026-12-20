@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<title>Corrupted Blood — Animasi</title>
+<style>
+  html,body{margin:0;background:#000;height:100%;display:flex;align-items:center;justify-content:center}
+  canvas{max-width:100vw;max-height:100vh;aspect-ratio:16/9;background:#05060a}
+</style>
+</head>
+<body>
+<canvas id="c" width="1280" height="720"></canvas>
+<script>
+// ===== Asas =====
+const W = 1280, H = 720, DURATION = 420;
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const FONT = '"DejaVu Sans","Liberation Sans",Arial,sans-serif';
+const RED = '#e0263a', GREEN = '#46d38a', GOLD = '#f2c14e', BLUE = '#4aa8ff', PURPLE = '#b06cff', WHITE = '#f3f1ea';
+
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = t => { t = clamp(t); return t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; };
+// alpha: naik dari s, turun sebelum e
+const fade = (t, s, e, fi = .6, fo = .6) => clamp(Math.min((t - s) / fi, (e - t) / fo));
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+function txt(s, x, y, size, color = WHITE, a = 1, align = 'center', weight = 'bold') {
+  if (a <= 0) return;
+  g.save(); g.globalAlpha = a; g.fillStyle = color; g.textAlign = align; g.textBaseline = 'middle';
+  g.font = `${weight} ${size}px ${FONT}`;
+  g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 12; g.fillText(s, x, y); g.restore();
+}
+// teks menaip
+function typed(s, t, s0, cps = 28) { return s.slice(0, Math.max(0, Math.floor((t - s0) * cps))); }
+function glitchTxt(s, x, y, size, t, a = 1, intensity = 1) {
+  const j = (Math.sin(t * 91) * 43758.5453) % 1;
+  const off = intensity * 6 * Math.sin(t * 37);
+  txt(s, x + off, y, size, 'rgba(0,255,255,.7)', a * .7);
+  txt(s, x - off, y + j * 2, size, 'rgba(255,0,60,.8)', a * .8);
+  txt(s, x, y, size, WHITE, a);
+}
+function vignette(strength = .7, tint = '0,0,0') {
+  const gr = g.createRadialGradient(W / 2, H / 2, H * .25, W / 2, H / 2, H * .85);
+  gr.addColorStop(0, `rgba(${tint},0)`); gr.addColorStop(1, `rgba(${tint},${strength})`);
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+}
+function scanlines(a = .08) { g.fillStyle = `rgba(0,0,0,${a})`; for (let y = 0; y < H; y += 3) g.fillRect(0, y, W, 1); }
+function bg(top, bot) { const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, top); gr.addColorStop(1, bot); g.fillStyle = gr; g.fillRect(0, 0, W, H); }
+
+// Siluet bandar (tetap, berasaskan seed)
+const city = (() => { const r = rng(7), b = []; let x = 0; while (x < W) { const w = 40 + r() * 70, h = 80 + r() * 220; b.push({ x, w, h, win: r() }); x += w + 4; } return b; })();
+function drawCity(baseY, color, winColor, winA = 0) {
+  for (const b of city) {
+    g.fillStyle = color; g.fillRect(b.x, baseY - b.h, b.w, b.h);
+    if (winA > 0) { g.fillStyle = winColor; g.globalAlpha = winA;
+      for (let yy = baseY - b.h + 12; yy < baseY - 10; yy += 22) for (let xx = b.x + 8; xx < b.x + b.w - 8; xx += 16)
+        if (((xx * 7 + yy * 13 + b.win * 100) | 0) % 3 === 0) g.fillRect(xx, yy, 6, 9);
+      g.globalAlpha = 1; }
+  }
+}
+function heart(x, y, r, color, a) { g.save(); g.globalAlpha = a; g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.restore(); }
+function skull(x, y, s, a = 1, color = '#cfc8b8') {
+  g.save(); g.globalAlpha = a; g.fillStyle = color; g.beginPath(); g.arc(x, y - s * .2, s * .5, 0, 7); g.fill();
+  g.fillRect(x - s * .28, y + s * .1, s * .56, s * .35);
+  g.fillStyle = '#05060a'; g.beginPath(); g.arc(x - s * .18, y - s * .2, s * .13, 0, 7); g.arc(x + s * .18, y - s * .2, s * .13, 0, 7); g.fill();
+  g.fillRect(x - s * .04, y + s * .02, s * .08, s * .1); g.restore();
+}
+// "Pemain" — kepala + badan ringkas
+function player(x, y, s, color, a = 1, ring = null) {
+  g.save(); g.globalAlpha = a; g.fillStyle = color;
+  g.beginPath(); g.arc(x, y - s * .9, s * .45, 0, 7); g.fill();
+  g.beginPath(); g.moveTo(x - s * .6, y + s * .6); g.quadraticCurveTo(x, y - s * .8, x + s * .6, y + s * .6); g.fill();
+  if (ring) { g.strokeStyle = ring; g.lineWidth = 2; g.beginPath(); g.arc(x, y - s * .2, s * 1.3, 0, 7); g.stroke(); }
+  g.restore();
+}
+function hpBar(x, y, w, v, a = 1) {
+  g.save(); g.globalAlpha = a; g.fillStyle = '#222'; g.fillRect(x - w / 2, y, w, 8);
+  g.fillStyle = v > .5 ? GREEN : v > .25 ? GOLD : RED; g.fillRect(x - w / 2, y, w * clamp(v), 8);
+  g.strokeStyle = '#000'; g.strokeRect(x - w / 2, y, w, 8); g.restore();
+}
+function pet(x, y, s, color, a = 1) { // haiwan berkaki empat ringkas
+  g.save(); g.globalAlpha = a; g.fillStyle = color;
+  g.beginPath(); g.ellipse(x, y, s, s * .55, 0, 0, 7); g.fill();
+  g.beginPath(); g.arc(x + s * .95, y - s * .45, s * .45, 0, 7); g.fill();
+  g.beginPath(); g.moveTo(x + s * .8, y - s * .8); g.lineTo(x + s * .95, y - s * 1.25); g.lineTo(x + s * 1.1, y - s * .8); g.fill();
+  for (const dx of [-.6, -.25, .25, .6]) g.fillRect(x + dx * s - 3, y + s * .3, 6, s * .55);
+  g.restore();
+}
+function boss(x, y, s, t, a = 1) {
+  g.save(); g.globalAlpha = a;
+  const pulse = 1 + .04 * Math.sin(t * 3);
+  const gr = g.createRadialGradient(x, y, 10, x, y, s * 1.6); gr.addColorStop(0, 'rgba(224,38,58,.55)'); gr.addColorStop(1, 'rgba(224,38,58,0)');
+  g.fillStyle = gr; g.fillRect(x - s * 2, y - s * 2, s * 4, s * 4);
+  g.fillStyle = '#12060a'; g.beginPath();
+  g.moveTo(x - s * pulse, y + s); g.lineTo(x - s * .7, y - s * .3); g.lineTo(x - s * 1.3, y - s * 1.1); g.lineTo(x - s * .35, y - s * .7);
+  g.lineTo(x, y - s * 1.3); g.lineTo(x + s * .35, y - s * .7); g.lineTo(x + s * 1.3, y - s * 1.1); g.lineTo(x + s * .7, y - s * .3); g.lineTo(x + s * pulse, y + s); g.closePath(); g.fill();
+  g.fillStyle = RED; g.shadowColor = RED; g.shadowBlur = 25;
+  g.beginPath(); g.ellipse(x - s * .28, y - s * .25, s * .14, s * .07, .3, 0, 7); g.ellipse(x + s * .28, y - s * .25, s * .14, s * .07, -.3, 0, 7); g.fill();
+  g.restore();
+}
+
+// ===== Simulasi wabak (berasaskan langkah, deterministik) =====
+function makeSim(seed, n, box, opts = {}) {
+  const r = rng(seed), A = [];
+  for (let i = 0; i < n; i++) {
+    const roll = r();
+    const type = opts.types ? (roll < .12 ? 'flee' : roll < .2 ? 'healer' : roll < .25 ? 'griefer' : roll < .33 ? 'npc' : 'normal') : 'normal';
+    A.push({ x: box.x + r() * box.w, y: box.y + r() * box.h, vx: (r() - .5) * 40, vy: (r() - .5) * 40, type,
+      strong: r() < .45, state: 'S', hp: 1, deadT: 0, r });
+  }
+  return { A, box, r, t: 0, opts };
+}
+function infect(a) { if (a.state === 'S') { a.state = 'I'; a.hp = 1; } }
+function stepSim(sim, dt) {
+  const { A, box } = sim; sim.t += dt;
+  const inf = A.filter(a => a.state === 'I');
+  for (const a of A) {
+    if (a.state === 'D') { a.deadT += dt; continue; }
+    // gerakan
+    let ax = 0, ay = 0;
+    if (a.type === 'npc') { a.vx *= .9; a.vy *= .9; }
+    else {
+      ax += (a.r() - .5) * 120; ay += (a.r() - .5) * 120;
+      if (a.type === 'flee' && sim.opts.fleeFrom && a.state === 'S') { // lari ke tepi kotak
+        const cx = box.x + box.w / 2, cy = box.y + box.h / 2; const dx = a.x - cx, dy = a.y - cy, d = Math.hypot(dx, dy) || 1;
+        if (sim.t > sim.opts.fleeFrom) { ax += dx / d * 160; ay += dy / d * 160; } }
+      if ((a.type === 'griefer' && a.state === 'I') || (a.type === 'healer')) { // cari orang ramai / orang sakit
+        let best = null, bd = 1e9; for (const b of A) { if (b === a || b.state === 'D') continue; if (a.type === 'healer' && b.state !== 'I') continue;
+          const d = Math.hypot(b.x - a.x, b.y - a.y); if (d < bd && d > 12) { bd = d; best = b; } }
+        if (best && bd < 400) { ax += (best.x - a.x) / bd * 140; ay += (best.y - a.y) / bd * 140; } }
+    }
+    a.vx = clamp(a.vx + ax * dt, -60, 60); a.vy = clamp(a.vy + ay * dt, -60, 60);
+    a.x += a.vx * dt; a.y += a.vy * dt;
+    if (a.x < box.x) { a.x = box.x; a.vx *= -1; } if (a.x > box.x + box.w) { a.x = box.x + box.w; a.vx *= -1; }
+    if (a.y < box.y) { a.y = box.y; a.vy *= -1; } if (a.y > box.y + box.h) { a.y = box.y + box.h; a.vy *= -1; }
+    // penyakit
+    if (a.state === 'I') {
+      if (a.type !== 'npc') { a.hp -= dt * (a.strong ? .045 : .22); if (a.hp <= 0) { a.state = 'D'; a.hp = 0; } }
+      if (a.type === 'healer' && a.hp < .6) a.hp = .6; // healer memulihkan diri, tapi masih membawa
+    } else if (a.state === 'S') {
+      for (const b of inf) { if (Math.hypot(b.x - a.x, b.y - a.y) < 26 && a.r() < dt * 1.3) { infect(a); break; } }
+    }
+  }
+  // healer menyembuhkan orang sekeliling (sementara)
+  for (const h of A) if (h.type === 'healer' && h.state !== 'D') for (const b of A)
+    if (b.state === 'I' && b !== h && b.type !== 'npc' && Math.hypot(b.x - h.x, b.y - h.y) < 30) b.hp = Math.min(1, b.hp + dt * .5);
+}
+function drawSim(sim, a = 1, highlight = null) {
+  g.save(); g.globalAlpha = a;
+  for (const p of sim.A) {
+    if (p.state === 'D') { skull(p.x, p.y, 12, clamp(1 - p.deadT / 30, .35, 1)); continue; }
+    const col = p.state === 'I' ? RED : GREEN, sz = p.strong ? 7 : 5;
+    if (p.type === 'npc') { g.fillStyle = p.state === 'I' ? RED : GOLD; g.fillRect(p.x - 6, p.y - 6, 12, 12); g.strokeStyle = GOLD; g.lineWidth = 2; g.strokeRect(p.x - 8, p.y - 8, 16, 16); }
+    else {
+      if (p.state === 'I') { g.fillStyle = 'rgba(224,38,58,.18)'; g.beginPath(); g.arc(p.x, p.y, 20, 0, 7); g.fill(); }
+      g.fillStyle = col; g.beginPath(); g.arc(p.x, p.y, sz, 0, 7); g.fill();
+    }
+    if (highlight && p.type === highlight.type) { g.strokeStyle = highlight.color; g.lineWidth = 2.5; g.beginPath(); g.arc(p.x, p.y, 13, 0, 7); g.stroke(); }
+  }
+  g.restore();
+}
+function counts(sim) { const c = { S: 0, I: 0, D: 0 }; for (const a of sim.A) c[a.state]++; return c; }
+
+// ===== Keadaan simulasi bagi setiap babak =====
+let S3 = null, S5 = null, last = -1;
+function resetSims() {
+  S3 = makeSim(3, 2, { x: 0, y: 0, w: 1, h: 1 }); // tak digunakan secara fizikal
+  S5 = makeSim(21, 190, { x: 150, y: 200, w: 980, h: 400 }, { types: true, fleeFrom: 222 });
+  S5.started = false;
+}
+resetSims();
+
+// ===== BABAK =====
+function scene1(t) { // 0–30 HOOK
+  bg('#030306', '#0a0508');
+  const beat = Math.pow(Math.max(0, Math.sin(t * Math.PI * 1.25)), 18);
+  const cityA = fade(t, 3, 30, 3, 1);
+  g.globalAlpha = cityA; drawCity(600, '#0d0d14', '#ff6a3d', .25); g.globalAlpha = 1;
+  // mayat di jalan
+  const r = rng(99);
+  for (let i = 0; i < 26; i++) { const x = 60 + r() * 1160, y = 615 + r() * 80, s0 = 4 + r() * 9; skull(x, y, 16, fade(t, s0, 40, 1.5) * cityA); }
+  // pemain lari
+  for (let i = 0; i < 6; i++) { const ph = (t * .25 + i / 6) % 1; player(lerp(-40, W + 40, ph) * (i % 2 ? 1 : 1), 650 - (i % 3) * 18, 10, GREEN, fade(t, 9, 30, 1, 1) * .8); }
+  g.fillStyle = `rgba(224,38,58,${.12 * beat})`; g.fillRect(0, 0, W, H);
+  txt(typed('Bayangkan awak masuk ke sebuah bandar...', t, 1.5), W / 2, 150, 40, WHITE, fade(t, 1, 8.5));
+  txt(typed('Jalan dipenuhi mayat.', t, 5.5), W / 2, 210, 40, RED, fade(t, 5.5, 8.5));
+  txt('Ada yang lari.', W / 2, 130, 36, WHITE, fade(t, 9, 14.5));
+  txt('Ada yang bersembunyi.', W / 2, 190, 36, WHITE, fade(t, 10.2, 14.5));
+  txt('Ada yang SENGAJA sebarkan.', W / 2, 250, 36, RED, fade(t, 11.4, 14.5));
+  txt('Ini bukan filem.', W / 2, 160, 46, WHITE, fade(t, 15, 18.5));
+  txt('Ini berlaku dalam sebuah', W / 2, 140, 40, WHITE, fade(t, 18.5, 24));
+  glitchTxt('VIDEO GAME', W / 2, 220, 84, t, fade(t, 19.3, 24), 1);
+  txt('kepada jutaan pemain sebenar.', W / 2, 300, 34, GOLD, fade(t, 21, 24));
+  txt('...dan saintis sebenar mengkajinya.', W / 2, 200, 40, WHITE, fade(t, 24, 27.3));
+  // tajuk
+  const ta = fade(t, 27.3, 30.5, .3, .5);
+  if (ta > 0) { g.fillStyle = `rgba(0,0,0,${.75 * ta})`; g.fillRect(0, 0, W, H);
+    glitchTxt('CORRUPTED BLOOD', W / 2, H / 2 - 20, 96, t, ta, 2 * (1 - clamp(t - 27.3))); txt('Wabak dalam game yang dikaji saintis sebenar', W / 2, H / 2 + 60, 28, '#ddd', ta, 'center', 'normal'); }
+  vignette(.85); scanlines();
+}
+function scene2(t) { // 30–90 Dunia sebelum wabak
+  const lt = t - 30;
+  bg('#0b1630', '#1b2d22');
+  // bukit & matahari
+  g.fillStyle = '#f7d488'; g.globalAlpha = .9; g.beginPath(); g.arc(1110, 330, 55, 0, 7); g.fill(); g.globalAlpha = 1;
+  g.fillStyle = '#16301f'; g.beginPath(); g.moveTo(0, 520); for (let x = 0; x <= W; x += 40) g.lineTo(x, 500 - 50 * Math.sin(x / 210) - 30 * Math.sin(x / 90)); g.lineTo(W, H); g.lineTo(0, H); g.fill();
+  g.fillStyle = '#1f4029'; g.fillRect(0, 560, W, 160);
+  // pemain bergerak
+  const r = rng(5), n = Math.floor(lerp(8, 120, ease((lt - 4) / 10)));
+  for (let i = 0; i < n; i++) { const bx = r() * W, sp = (r() - .5) * 30, y = 580 + r() * 120; player((bx + sp * lt + W * 2) % W, y, 7 + r() * 3, i % 7 ? GREEN : BLUE, .9); }
+  txt('2005', W / 2, 200, 130, WHITE, fade(lt, .5, 9));
+  txt('Salah satu game online terbesar di dunia', W / 2, 300, 34, WHITE, fade(lt, 3, 9));
+  txt('JUTAAN pemain di seluruh dunia', W / 2, 200, 48, GOLD, fade(lt, 9.5, 17));
+  // Peta kawasan baru
+  const mapA = fade(lt, 17.5, 37);
+  if (mapA > 0) {
+    g.fillStyle = `rgba(3,5,10,${.65 * mapA})`; g.fillRect(0, 0, W, H);
+    g.save(); g.globalAlpha = mapA; g.strokeStyle = GOLD; g.lineWidth = 3; g.setLineDash([10, 10]);
+    g.beginPath(); g.moveTo(200, 560); g.bezierCurveTo(400, 300, 700, 650, 950 * (1) , 360); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#2b4a2f'; g.beginPath(); g.arc(950, 360, 70 + 4 * Math.sin(lt * 2), 0, 7); g.fill(); g.strokeStyle = RED; g.stroke(); g.restore();
+    txt('September 2005', W / 2, 120, 40, WHITE, mapA);
+    txt('Kawasan baru dibuka:', 330, 230, 30, '#ccc', fade(lt, 19, 37), 'center', 'normal');
+    txt("ZUL'GURUB", 950, 250, 46, GOLD, fade(lt, 20, 37));
+  }
+  const bA = fade(lt, 37, 60.5, 1.2, .5);
+  if (bA > 0) { g.fillStyle = `rgba(5,2,4,${bA})`; g.fillRect(0, 0, W, H); boss(W / 2, 360, 130 * (1 + .1 * ease((lt - 37) / 10)), lt, bA);
+    txt('Di hujungnya menunggu...', W / 2, 90, 32, '#ccc', fade(lt, 37.5, 44), 'center', 'normal');
+    txt('HAKKAR THE SOULFLAYER', W / 2, 600, 54, RED, fade(lt, 41, 60.5));
+    txt('Serangan istimewanya:', W / 2, 90, 32, '#ccc', fade(lt, 48, 60.5), 'center', 'normal');
+    glitchTxt('CORRUPTED BLOOD', W / 2, 670, 40, lt, fade(lt, 51, 60.5), .6); }
+  vignette(.6); scanlines(.05);
+}
+function scene3(t) { // 90–150 Penyakit yang sepatutnya terkawal
+  const lt = t - 90; bg('#0a0a10', '#120a0d');
+  // Demo jangkitan: A dijangkiti -> merebak ke B
+  const A = { x: 470, y: 380 }, B = { x: 640, y: 380 }, C = { x: 900, y: 380 };
+  const ia = lt > 2, ib = lt > 8, ic = lt > 24;
+  const hpA = ia ? clamp(1 - (lt - 2) * .012) : 1;
+  const hpB = ib ? clamp(1 - (lt - 8) * .012) : 1;
+  const hpC = ic ? clamp(1 - (lt - 24) * .5) : 1;  // pemain lemah: maut cepat
+  const sc = fade(lt, .3, 45.5);
+  // garis jangkitan
+  if (lt > 6 && lt < 10) { g.strokeStyle = RED; g.lineWidth = 4; g.setLineDash([8, 8]); g.lineDashOffset = -lt * 60; g.globalAlpha = sc;
+    g.beginPath(); g.moveTo(A.x + 30, A.y - 20); g.lineTo(lerp(A.x + 30, B.x - 30, clamp((lt - 6) / 2)), B.y - 20); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
+  if (lt > 22 && lt < 25) { g.strokeStyle = RED; g.lineWidth = 4; g.setLineDash([8, 8]); g.globalAlpha = sc;
+    g.beginPath(); g.moveTo(B.x + 30, B.y - 20); g.lineTo(lerp(B.x + 30, C.x - 30, clamp((lt - 22) / 2)), C.y - 20); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
+  for (const [P, inf, hp, big, lab] of [[A, ia, hpA, 1, 'Pemain kuat'], [B, ib, hpB, 1, 'Pemain kuat'], [C, ic, hpC, .7, 'Pemain lemah']]) {
+    if (lab === 'Pemain lemah' && lt < 17) continue;
+    const a = sc * (lab === 'Pemain lemah' ? fade(lt, 17, 45.5) : 1);
+    if (hp <= 0) { skull(P.x, P.y - 10, 60, a); txt('MATI', P.x, P.y + 70, 26, RED, a); continue; }
+    if (inf) { g.fillStyle = `rgba(224,38,58,${.25 * a})`; g.beginPath(); g.arc(P.x, P.y - 15, 70 + 6 * Math.sin(lt * 4), 0, 7); g.fill(); }
+    player(P.x, P.y, 34 * big, inf ? RED : GREEN, a); hpBar(P.x, P.y + 45, 90, hp, a);
+    txt(lab, P.x, P.y + 80, 20, '#bbb', a, 'center', 'normal');
+  }
+  txt('Ia menyedut nyawa sedikit demi sedikit', W / 2, 130, 36, WHITE, fade(lt, 1, 7));
+  txt('...dan ia BERJANGKIT.', W / 2, 130, 44, RED, fade(lt, 7, 15));
+  txt('Pemain kuat: cuma gangguan kecil', W / 2, 130, 34, GREEN, fade(lt, 15, 22));
+  txt('Pemain lemah: maut dalam beberapa saat', W / 2, 130, 34, RED, fade(lt, 22.5, 31));
+  // "sepatutnya"
+  const sa = fade(lt, 31, 60.3, .8, .3);
+  if (sa > 0) { g.fillStyle = `rgba(0,0,0,${.85 * sa})`; g.fillRect(0, 0, W, H);
+    // kotak kawasan boss
+    g.save(); g.globalAlpha = sa; g.strokeStyle = GOLD; g.lineWidth = 3; g.strokeRect(390, 260, 500, 240); g.restore();
+    txt('KAWASAN BOSS', W / 2, 240, 22, GOLD, sa);
+    const ex = lerp(500, 1000, ease((lt - 36) / 6)); const cured = ex > 890;
+    player(ex, 420, 30, cured ? GREEN : RED, sa);
+    txt('Keluar dari kawasan = penyakit hilang', W / 2, 140, 34, WHITE, fade(lt, 33, 49));
+    txt('Itulah yang Blizzard yakin.', W / 2, 590, 30, '#ccc', fade(lt, 43, 49), 'center', 'normal');
+    const sp = fade(lt, 50, 60.3, .2, .3);
+    if (sp > 0) { g.fillStyle = `rgba(0,0,0,${sp})`; g.fillRect(0, 0, W, H); glitchTxt('Sepatutnya.', W / 2, H / 2, 90, lt, sp, lt > 55 ? 4 : .5);
+      if (lt > 56) for (let i = 0; i < 14; i++) { const y = (i * 53 + lt * 900) % H; g.fillStyle = `rgba(255,255,255,${.06 + .1 * (i % 2)})`; g.fillRect(0, y, W, 4 + i % 5); } }
+  }
+  vignette(.75); scanlines();
+}
+function scene4(t) { // 150–210 Pesakit sifar
+  const lt = t - 150; bg('#0a0c12', '#0e0f0c');
+  txt('Satu kelemahan yang tak siapa jangka...', W / 2, 100, 36, WHITE, fade(lt, .5, 7));
+  // Pemain + haiwan di kawasan boss
+  const p1 = fade(lt, 1, 26);
+  if (p1 > 0) {
+    player(460, 420, 40, GREEN, p1); const infected = lt > 9;
+    pet(640, 440, 40, infected ? RED : '#c9a26b', p1);
+    if (infected) { g.fillStyle = `rgba(224,38,58,${.22 * p1})`; g.beginPath(); g.arc(650, 430, 80 + 5 * Math.sin(lt * 5), 0, 7); g.fill(); }
+    txt('Haiwan peliharaan', 650, 530, 24, '#ccc', fade(lt, 3, 26), 'center', 'normal');
+    txt('Haiwan dijangkiti...', W / 2, 100, 36, RED, fade(lt, 9, 15));
+    // disimpan -> beku
+    const store = ease((lt - 15) / 3);
+    if (lt > 15) { g.save(); g.globalAlpha = p1; g.strokeStyle = BLUE; g.lineWidth = 4; const s = lerp(0, 1, store);
+      g.strokeRect(640 - 90 * s, 440 - 70 * s, 180 * s, 140 * s); g.fillStyle = `rgba(74,168,255,${.25 * s})`; g.fillRect(640 - 90 * s, 440 - 70 * s, 180 * s, 140 * s); g.restore();
+      txt('...disimpan. Penyakit itu "membeku".', W / 2, 100, 36, BLUE, fade(lt, 16, 26)); txt('II', 640, 360, 40, BLUE, fade(lt, 17, 26)); }
+  }
+  // Perjalanan ke bandar
+  const p2 = fade(lt, 26, 60.3, 1, .3);
+  if (p2 > 0) {
+    g.globalAlpha = p2; drawCity(560, '#151a26', '#ffd27a', .5); g.globalAlpha = 1;
+    g.fillStyle = `rgba(20,24,30,${p2})`; g.fillRect(0, 560, W, 160);
+    const px = lerp(-60, 520, ease((lt - 26) / 8));
+    player(px, 640, 30, GREEN, p2);
+    if (lt < 41) { g.save(); g.globalAlpha = p2; g.strokeStyle = BLUE; g.lineWidth = 3; g.strokeRect(px + 30, 590, 50, 40); g.restore(); }
+    txt('Pemain itu pulang ke bandar yang paling sesak...', W / 2, 100, 34, WHITE, fade(lt, 27, 36));
+    // orang ramai
+    const r = rng(41); for (let i = 0; i < 26; i++) { const x = 620 + r() * 620, y = 600 + r() * 100; const d = Math.hypot(x - 600, y - 650);
+      const reach = lt > 41 ? (lt - 41) * 90 : -1; player(x + Math.sin(lt + i) * 6, y, 12, reach > d ? RED : GREEN, p2); }
+    if (lt > 40) { pet(600, 655, 22, RED, p2); txt('...dan keluarkan semula haiwannya.', W / 2, 100, 36, RED, fade(lt, 37, 46)); }
+    if (lt > 41 && lt < 46) { g.strokeStyle = `rgba(224,38,58,${(1 - (lt - 41) / 5) * p2})`; g.lineWidth = 6; g.beginPath(); g.arc(600, 650, (lt - 41) * 160, 0, 7); g.stroke(); }
+    glitchTxt('PENYAKIT ITU TURUT KELUAR', W / 2, 200, 52, lt, fade(lt, 46, 60.3), .7);
+  }
+  vignette(.7); scanlines();
+}
+function scene5(t, dt) { // 210–285 Kekacauan (simulasi)
+  const lt = t - 210; bg('#0b0b10', '#100709');
+  g.globalAlpha = .45; drawCity(200, '#151824', '#ff6a3d', .2); g.globalAlpha = 1;
+  g.fillStyle = 'rgba(25,25,32,.9)'; g.fillRect(140, 190, 1000, 420); g.strokeStyle = '#333'; g.strokeRect(140, 190, 1000, 420);
+  if (!S5.started) { S5.started = true; const c = S5.A.reduce((b, a) => Math.hypot(a.x - 640, a.y - 400) < Math.hypot(b.x - 640, b.y - 400) && a.type === 'normal' ? a : b, S5.A[0]); infect(c); c.strong = true; }
+  const sub = 4; for (let i = 0; i < sub; i++) stepSim(S5, dt / sub);
+  const hl = lt > 14 && lt < 22 ? { type: 'flee', color: BLUE } : lt > 22 && lt < 32 ? { type: 'healer', color: GREEN } : lt > 32 && lt < 40 ? { type: 'normal', color: '#999' } : lt > 40 && lt < 50 ? { type: 'griefer', color: PURPLE } : lt > 52 && lt < 66 ? { type: 'npc', color: GOLD } : null;
+  drawSim(S5, 1, hl);
+  const c = counts(S5);
+  g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(1000, 620, 260, 80);
+  txt(`Dijangkiti: ${c.I}`, 1020, 645, 22, RED, 1, 'left'); txt(`Mati: ${c.D}`, 1020, 678, 22, '#cfc8b8', 1, 'left');
+  txt('Pemain mula bertindak seperti manusia dalam wabak sebenar', W / 2, 110, 30, WHITE, fade(lt, 1, 13));
+  txt('Ada yang LARI dan mengasingkan diri', W / 2, 110, 36, BLUE, fade(lt, 14, 22));
+  txt('Ada HEALER yang datang menolong...', W / 2, 95, 34, GREEN, fade(lt, 22, 32));
+  txt('...tanpa sedar mereka membawa penyakit ke tempat lain', W / 2, 140, 26, '#ccc', fade(lt, 25, 32), 'center', 'normal');
+  txt('Ada yang cuma datang nak tengok', W / 2, 110, 36, '#ddd', fade(lt, 32, 40));
+  txt('Ada yang SENGAJA menyebarkannya', W / 2, 110, 40, PURPLE, fade(lt, 40, 50));
+  txt('Watak NPC turut dijangkiti...', W / 2, 95, 34, GOLD, fade(lt, 52, 66));
+  txt('Mereka tak mati. Mereka terus menyebarkan: pembawa senyap.', W / 2, 140, 26, '#ddd', fade(lt, 56, 66), 'center', 'normal');
+  const red = fade(lt, 66, 75.3, 2, .3); g.fillStyle = `rgba(120,0,10,${.35 * red})`; g.fillRect(0, 0, W, H);
+  glitchTxt('KEKACAUAN', W / 2, 110, 64, lt, red, 1);
+  // legenda
+  const lgA = fade(lt, 3, 75.3);
+  g.fillStyle = `rgba(0,0,0,${.5 * lgA})`; g.fillRect(20, 620, 520, 80);
+  heart(45, 645, 7, GREEN, lgA); txt('Sihat', 60, 645, 18, WHITE, lgA, 'left', 'normal');
+  heart(145, 645, 7, RED, lgA); txt('Dijangkiti', 160, 645, 18, WHITE, lgA, 'left', 'normal');
+  skull(275, 645, 16, lgA); txt('Mati', 292, 645, 18, WHITE, lgA, 'left', 'normal');
+  g.globalAlpha = lgA; g.fillStyle = GOLD; g.fillRect(372, 639, 12, 12); g.globalAlpha = 1; txt('NPC', 392, 645, 18, WHITE, lgA, 'left', 'normal');
+  txt('Simulasi ilustrasi, bukan data sebenar', 45, 680, 15, '#999', lgA, 'left', 'normal');
+  vignette(.7); scanlines(.05);
+}
+function scene6(t) { // 285–330 Blizzard bertindak
+  const lt = t - 285; bg('#06080f', '#0b0d16');
+  const r = rng(77);
+  // pengumuman kuarantin
+  const qa = fade(lt, .5, 16);
+  if (qa > 0) { g.save(); g.globalAlpha = qa; g.fillStyle = '#1a1406'; g.strokeStyle = GOLD; g.lineWidth = 3; g.fillRect(290, 220, 700, 220); g.strokeRect(290, 220, 700, 220); g.restore();
+    txt('PENGUMUMAN', W / 2, 270, 30, GOLD, qa); txt('Sila asingkan diri anda secara sukarela.', W / 2, 340, 30, WHITE, qa, 'center', 'normal');
+    txt('Tapi tak semua orang ikut...', W / 2, 560, 32, RED, fade(lt, 8, 16)); }
+  // maintenance
+  const ma = fade(lt, 16, 45.3, .5, .3);
+  if (ma > 0) { g.fillStyle = `rgba(4,6,12,${ma})`; g.fillRect(0, 0, W, H);
+    txt('SERVER MAINTENANCE', W / 2, 250, 56, WHITE, ma);
+    const pr = ease((lt - 18) / 16); g.save(); g.globalAlpha = ma; g.strokeStyle = '#666'; g.strokeRect(340, 330, 600, 30); g.fillStyle = BLUE; g.fillRect(343, 333, 594 * pr, 24); g.restore();
+    txt(`${Math.round(pr * 100)}%`, W / 2, 400, 26, '#ccc', ma, 'center', 'normal');
+    txt('Kod diubah. Server di-reset.', W / 2, 480, 34, WHITE, fade(lt, 22, 45.3));
+    // titik kembali hijau
+    for (let i = 0; i < 60; i++) { const x = 140 + r() * 1000, y = 560 + r() * 130; const healed = pr > (i / 60); heart(x, y, 5, healed ? GREEN : RED, ma * .9); }
+    txt('Wabak akhirnya berakhir.', W / 2, 160, 34, GREEN, fade(lt, 36, 45.3)); }
+  vignette(.6); scanlines();
+}
+function scene7(t) { // 330–390 Saintis
+  const lt = t - 330; bg('#0c1018', '#0a0d12');
+  txt('Kisah ini sepatutnya berakhir di situ.', W / 2, 130, 36, WHITE, fade(lt, .5, 7));
+  // kertas kajian
+  const pa = fade(lt, 6, 33);
+  if (pa > 0) { const y0 = lerp(760, 170, ease((lt - 6) / 2.5));
+    g.save(); g.globalAlpha = pa; g.translate(W / 2, y0 + 210); g.rotate(-.03);
+    g.fillStyle = '#efe9dc'; g.fillRect(-260, -210, 520, 420);
+    g.fillStyle = '#222'; for (let i = 0; i < 12; i++) g.fillRect(-220, -40 + i * 18, 440 - (i % 4) * 40, 6);
+    g.restore();
+    txt('2 penyelidik epidemiologi', W / 2, y0 + 50, 22, '#333', pa, 'center', 'normal');
+    txt('Nina Fefferman', W / 2, y0 + 95, 34, '#111', pa); txt('Eric Lofgren', W / 2, y0 + 140, 34, '#111', pa);
+    txt('Kajian mereka diterbitkan dalam', W / 2, 90, 28, WHITE, fade(lt, 13, 33), 'center', 'normal');
+    txt('THE LANCET INFECTIOUS DISEASES (2007)', W / 2, 650, 32, GOLD, fade(lt, 14, 33)); }
+  // kenapa penting
+  const wa = fade(lt, 33, 46);
+  txt('Kita tak boleh uji wabak pada manusia.', W / 2, 260, 38, WHITE, wa);
+  txt('Tapi di sini, jutaan orang sebenar telah bertindak balas', W / 2, 340, 30, '#ddd', fade(lt, 36, 46), 'center', 'normal');
+  txt('secara spontan.', W / 2, 390, 30, GOLD, fade(lt, 37.5, 46));
+  // 2020
+  const ca = fade(lt, 46, 60.3, .8, .3);
+  if (ca > 0) { txt('2020', W / 2, 220, 140, RED, ca);
+    txt('Bila COVID-19 melanda, ramai teringat semula kisah ini.', W / 2, 360, 30, WHITE, fade(lt, 48, 60.3), 'center', 'normal');
+    // lengkung jangkitan
+    g.save(); g.globalAlpha = ca; g.strokeStyle = RED; g.lineWidth = 4; g.beginPath();
+    const prog = ease((lt - 47) / 8); for (let i = 0; i <= 100 * prog; i++) { const x = 300 + i * 6.8, y = 640 - 200 * Math.exp(-Math.pow((i - 45) / 16, 2)); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
+    g.strokeStyle = '#555'; g.lineWidth = 1; g.beginPath(); g.moveTo(300, 640); g.lineTo(980, 640); g.stroke(); g.restore(); }
+  vignette(.6); scanlines(.05);
+}
+function scene8(t) { // 390–420 Penutup
+  const lt = t - 390; const sun = ease(lt / 12);
+  bg(`rgb(${lerp(10, 60, sun)},${lerp(10, 40, sun)},${lerp(20, 70, sun)})`, `rgb(${lerp(10, 230, sun)},${lerp(8, 140, sun)},${lerp(10, 80, sun)})`);
+  g.fillStyle = '#ffd88a'; g.globalAlpha = .9; g.beginPath(); g.arc(W / 2, lerp(700, 520, sun), 90, 0, 7); g.fill(); g.globalAlpha = 1;
+  drawCity(600, '#120d14', '#ffd27a', .3); g.fillStyle = '#120d14'; g.fillRect(0, 600, W, 120);
+  const r = rng(12); for (let i = 0; i < 30; i++) player((r() * W + lt * (r() - .5) * 40 + W) % W, 640 + r() * 60, 9, GREEN, .9);
+  txt('Satu kesilapan kecil dalam kod.', W / 2, 110, 36, WHITE, fade(lt, .5, 10));
+  txt('Satu haiwan peliharaan.', W / 2, 170, 36, WHITE, fade(lt, 2.5, 10));
+  txt('Satu dunia hampir lumpuh.', W / 2, 230, 40, RED, fade(lt, 4.5, 10));
+  txt('Kalau awak berada di sana, awak jenis yang mana?', W / 2, 130, 34, WHITE, fade(lt, 10.5, 21));
+  const opts = [['LARI', BLUE], ['TOLONG', GREEN], ['SEBARKAN', PURPLE]];
+  opts.forEach(([s, c], i) => { const a = fade(lt, 12 + i * .6, 21); g.save(); g.globalAlpha = a; g.strokeStyle = c; g.lineWidth = 3; g.strokeRect(250 + i * 280, 200, 220, 70); g.restore(); txt(s, 360 + i * 280, 235, 32, c, a); });
+  txt('Tulis di komen!', W / 2, 330, 30, GOLD, fade(lt, 14, 21));
+  const sa = fade(lt, 21, 31, .6, .5);
+  if (sa > 0) { const pulse = 1 + .05 * Math.sin(lt * 6);
+    g.save(); g.globalAlpha = sa; g.fillStyle = '#cc1f2f'; const w = 360 * pulse, h = 90 * pulse; g.beginPath(); g.roundRect(W / 2 - w / 2, 250 - h / 2, w, h, 14); g.fill(); g.restore();
+    txt('SUBSCRIBE', W / 2, 250, 46 * pulse, WHITE, sa);
+    txt('Lagi kisah sebenar dari dunia gaming, minggu depan', W / 2, 340, 28, WHITE, sa, 'center', 'normal'); }
+  vignette(.5);
+}
+
+// ===== Pemain utama =====
+const scenes = [[0, 30, scene1], [30, 90, scene2], [90, 150, scene3], [150, 210, scene4], [210, 285, scene5], [285, 330, scene6], [330, 390, scene7], [390, 420, scene8]];
+function render(t, dt = 1 / 24) {
+  if (t < last) resetSims(); last = t;
+  g.clearRect(0, 0, W, H); g.globalAlpha = 1;
+  for (const [s, e, fn] of scenes) if (t >= s && t < e) { fn(t, dt);
+    // fade hitam antara babak
+    const edge = Math.min(t - s, e - t); if (edge < .35) { g.fillStyle = `rgba(0,0,0,${1 - edge / .35})`; g.fillRect(0, 0, W, H); } }
+}
+window.render = render; window.DURATION = DURATION;
+
+// Main secara langsung bila dibuka dalam pelayar (bukan semasa render)
+if (!location.search.includes('render')) {
+  let t0 = null; const start = +new URLSearchParams(location.search).get('t') || 0;
+  function loop(ts) { if (t0 === null) t0 = ts; const t = start + (ts - t0) / 1000; render(t % DURATION, 1 / 60); requestAnimationFrame(loop); }
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
